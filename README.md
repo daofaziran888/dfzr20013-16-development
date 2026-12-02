@@ -16,9 +16,11 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/transport_dispatch.py  婚车批次换乘/发车/闸口专用接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/transport_dispatch.py  跨车批次换乘领域服务
 │   ├── app/services/base.py     共享服务骨架
-│   └── app/store.py          内存数据仓库与示例数据
+│   └── app/store.py          内存数据仓库（SQLite 持久化）与示例数据
 ├── .gitignore
 └── docker-compose.yml
 ```
@@ -75,3 +77,37 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 婚车调度 · 跨车批次换乘
+
+通用工作台的「婚车调度」只维护车辆安排台账；多宾客、多车辆的批量换乘是独立领域事务，
+领域逻辑集中在 `app/services/transport_dispatch.py`，前端工作台在
+`frontend/src/views/TransportDispatch.vue`（导航「婚车批次换乘」，路由 `/transport-dispatch`）。
+
+### 领域集合（随 `store.edit_many` 跨集合事务一起提交或回滚）
+
+| 集合 | 含义 |
+| --- | --- |
+| `transport_vehicle` | 车辆：座位/行李容量、车辆状态（待发车/已出发/已抵达）与实时占用 |
+| `transport_ride` | 待乘记录：每位宾客一条，状态 待乘/已登车/已抵达/未接到，安排版本随换乘递增 |
+| `transport_transfer_batch` | 跨车批次换乘单：幂等批次号 + 逐人换车回执 |
+| `transport_departure` | 出发记录：实际人员与实际时间，落单后不可变 |
+| `schedule_gate` | 排期闸口：按乘车分组的实际抵达前置条件控制环节放行/挂起 |
+
+### 关键规则
+
+- 座位与行李一起核查：任一不足该宾客的回执即「未换成」，同一批次内已成功者滚动计入目标车占用。
+- 换车只改车辆归属并递增安排版本，不改变宾客本身的登车状态；行李随人签出，安排历史留痕。
+- 同批次号重复提交幂等：原样返回既有回执，每位宾客只确认一次。
+- 已确认过换乘的记录补办时不会被覆盖；已出发车辆名单锁定，禁止再换车或重复发车。
+- 发车前必须处理完待乘未到者：接走或标记未接到；未接到者可查询下一个有资格的车辆并补办改派。
+- 排期闸口按换车/抵达回执刷新分组实际到达条件，未到齐时挂起并暂停依赖环节，到齐自动放行。
+
+### 专用接口（前缀 `/api/transport-dispatch`）
+
+- `GET /vehicles`、`GET /vehicles/{id}/readiness` 车辆容量与发车就绪核查
+- `GET /rides`、`GET /rides/{id}/next-arrangement`、`POST /rides/{id}/reassign`
+- `GET /transfer-batches`、`POST /transfer-batches` 批次换乘（幂等）
+- `POST /vehicles/{id}/departure`、`POST /vehicles/{id}/arrival`
+- `GET /gates`、`POST /gates/{id}/check` 排期抵达闸口
+

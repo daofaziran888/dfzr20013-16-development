@@ -1,6 +1,6 @@
-"""业务路由汇总：所有模块共用一套资源路由，由领域服务完成分派。"""
+"""业务路由汇总：婚车批次换乘等专用路由先注册，通用模块资源路由兜底。"""
 from __future__ import annotations
 
-from app.routers import resource
+from app.routers import resource, transport_dispatch
 
-ROUTERS = [resource]
+ROUTERS = [transport_dispatch, resource]

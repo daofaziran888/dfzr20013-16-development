@@ -29,3 +29,27 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+
+
+class TransferRequestItem(BaseModel):
+    ride_id: int
+    target_vehicle_id: int
+
+
+class TransferBatchPayload(BaseModel):
+    requests: list[TransferRequestItem] = Field(min_length=1)
+    batch_no: str | None = None
+    operator: str | None = None
+
+
+class DeparturePayload(BaseModel):
+    departed_at: str | None = None
+    abandon_ride_ids: list[int] = Field(default_factory=list)
+
+
+class ArrivalPayload(BaseModel):
+    arrived_at: str | None = None
+
+
+class ReassignPayload(BaseModel):
+    target_vehicle_id: int
